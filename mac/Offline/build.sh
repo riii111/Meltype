@@ -17,7 +17,7 @@ dotnet Dictionary/bin/Release/net11.0/Dictionary.dll "$MOZC_DATA" ../../dictiona
 dotnet publish Offline.csproj -c Release -r osx-arm64 "${opts[@]}" -o "$out/lib"
 cp "$out/lib/libOffline.dylib" "$c/Frameworks/"
 install_name_tool -id @executable_path/../Frameworks/libOffline.dylib "$c/Frameworks/libOffline.dylib"
-swiftc -O -import-objc-header Engine.h main.swift -L "$c/Frameworks" -lOffline -o "$c/MacOS/Meltype"
+swiftc -O -import-objc-header Engine.h main.swift Selection.swift -L "$c/Frameworks" -lOffline -o "$c/MacOS/Meltype"
 sed 's/io.github.yksr-melt.inputmethod.Meltype/io.github.riii111.inputmethod.MeltypeOffline/g' ../Resources/Info.plist > "$c/Info.plist"
 plutil -remove NSServices "$c/Info.plist"
 for key in CFBundleDisplayName CFBundleName; do

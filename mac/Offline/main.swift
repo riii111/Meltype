@@ -14,6 +14,9 @@ final class MeltypeInputController: IMKInputController {
     private weak var owner: AnyObject?
     private var raw = ""
     private var shown = ""
+    private var selection: Selection?
+    private var panel: ChoicePanel?
+    private var panelWatch: Timer?
     private let current = NSRange(location: NSNotFound, length: 0)
 
     private func allowed(_ client: IMKTextInput) -> Bool {
@@ -63,7 +66,33 @@ final class MeltypeInputController: IMKInputController {
             return false
         }
         switch event.keyCode {
+        case 49, 125, 126:
+            guard !raw.isEmpty else { return false }
+            let opening = selection == nil
+            if opening {
+                selection = Selection(raw, preview: shown)
+                guard let state = selection, event.keyCode != 49 || NSMaxRange(state.range) == shown.utf16.count else {
+                    commitComposition(sender)
+                    return false
+                }
+            }
+            if event.keyCode == 49 || !opening {
+                let backwards = event.keyCode == 126 || (event.keyCode == 49 && event.modifierFlags.contains(.shift))
+                selection?.cycle(backwards ? -1 : 1)
+            }
+            return present(client)
+        case 123, 124:
+            guard selection != nil else {
+                commitComposition(sender)
+                return false
+            }
+            selection?.move(event.keyCode == 123 ? -1 : 1)
+            return present(client)
         case 51, 53:
+            if selection != nil {
+                dismiss()
+                break
+            }
             guard !raw.isEmpty else { return false }
             if event.keyCode == 53 { reset() } else { raw.removeLast() }
         case 36, 76:
@@ -76,7 +105,7 @@ final class MeltypeInputController: IMKInputController {
                 commitComposition(sender)
                 return false
             }
-            if raw.count >= 128 { commitComposition(sender); owner = sender as AnyObject }
+            if selection != nil || raw.count >= 128 { commitComposition(sender); owner = sender as AnyObject }
             raw += text
         }
         shown = raw.isEmpty ? "" : convert(raw)
@@ -84,7 +113,47 @@ final class MeltypeInputController: IMKInputController {
         return true
     }
 
+    private func present(_ client: IMKTextInput) -> Bool {
+        guard let state = selection, allowed(client) else { reset(); return false }
+        shown = state.text
+        let marked = NSMutableAttributedString(string: shown)
+        marked.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: state.range)
+        client.setMarkedText(marked, selectionRange: state.range, replacementRange: current)
+        // Marking text can synchronously end the session or change the active client.
+        guard selection != nil, owner === client as AnyObject, allowed(client) else { reset(); return true }
+        var rect = NSRect.zero
+        _ = client.attributes(forCharacterIndex: state.range.location, lineHeightRectangle: &rect)
+        guard selection != nil, owner === client as AnyObject, allowed(client) else { reset(); return true }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { reset(); return true }
+        if panel == nil { panel = ChoicePanel() }
+        panel?.show(state, at: rect)
+        panelWatch?.invalidate()
+        panelWatch = nil
+        // A focus change can enable secure input without sending another key to the IME.
+        if panel?.isVisible == true {
+            panelWatch = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
+                guard let self else { timer.invalidate(); return }
+                if IsSecureEventInputEnabled() || self.owner == nil
+                    || NSWorkspace.shared.frontmostApplication?.processIdentifier != pid
+                    || self.panel?.isOnActiveSpace != true
+                    || (AXIsProcessTrusted() && Self.focusedFieldIsSecure(pid) != false) {
+                    self.reset()
+                }
+            }
+        }
+        return true
+    }
+
+    private func dismiss() {
+        selection = nil
+        panelWatch?.invalidate()
+        panelWatch = nil
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
     private func reset() {
+        dismiss()
         owner = nil
         raw = ""
         shown = ""
@@ -110,6 +179,25 @@ final class MeltypeInputController: IMKInputController {
 
 guard let path = Bundle.main.resourcePath, offline_open(path) == 1 else { exit(1) }
 if CommandLine.arguments.contains("--check") {
+    guard var single = Selection("kanji", preview: convert("kanji")),
+          single.choice == "感じ", var yesterday = Selection("kinou", preview: convert("kinou")), yesterday.text == "昨日", Selection("hello", preview: convert("hello")) == nil,
+          var mixed = Selection("kyouhaharnexusnokanji", preview: convert("kyouhaharnexusnokanji")) else { exit(2) }
+    yesterday.cycle(1)
+    guard yesterday.text == "機能" else { exit(7) }
+    single.cycle(1)
+    guard single.text == "漢字" else { exit(3) }
+    single.cycle(-1)
+    guard single.text == "感じ" else { exit(4) }
+    mixed.cycle(1)
+    mixed.cycle(1)
+    let corrected = mixed.text
+    mixed.move(-1)
+    mixed.move(-1)
+    guard mixed.choice == "今日は", corrected == "今日はharnexusの漢字" else { exit(5) }
+    mixed.move(1)
+    mixed.move(1)
+    guard mixed.choice == "漢字", mixed.text == corrected else { exit(6) }
+    print("感じ → 漢字 /", corrected)
     for input in ["kyouha", "kyouhaharnexus", "kyouhaharnexustosabiql", "harnexusnokaihatu", "sabiqlwotsukatteiru", "CodexdePRworebyuusuru", "KtordeAPIwojissousuru", "AlloyDBnisetsuzokusuru", "Neovimwohiraku", "OpenTelemetrywotamesu", "useEffectwokesu", "task-dispatchwoyomu"] {
         print(convert(input))
     }
