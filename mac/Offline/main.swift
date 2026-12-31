@@ -137,6 +137,8 @@ final class MeltypeInputController: IMKInputController {
                     self.reset()
                 } else if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid || self.panel?.isOnActiveSpace != true {
                     self.hidePanel()
+                } else if AXIsProcessTrusted() && Self.focusedFieldIsSecure(pid) != false {
+                    self.reset()
                 }
             }
         }
