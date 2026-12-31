@@ -1,0 +1,27 @@
+name: Offline IME
+on:
+  pull_request:
+    paths: ['mac/Offline/**', 'src/Meltype.Engine/**', '.github/workflows/offline-ime.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '11.0.101'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: google/mozc
+          ref: a069a88d4cb5c011de0f9aebb6c149a1c808d904
+          path: mozc
+          sparse-checkout: src/data
+          persist-credentials: false
+      - run: |
+          test "$(git -C mozc rev-parse HEAD)" = "$(cat native/mozc/MOZC_COMMIT)"
+          MOZC_DATA="$PWD/mozc/src/data" mac/Offline/build.sh
