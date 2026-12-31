@@ -72,7 +72,7 @@ final class MeltypeInputController: IMKInputController {
             return true
         default:
             guard let text = event.characters, text.utf8.count == 1,
-                  let ch = text.first, ch.isASCII, ch.isLetter || ch.isNumber || ch == "-" else {
+                  let ch = text.first, ch.isASCII, ch.isLetter || (ch == "-" && !raw.isEmpty) else {
                 commitComposition(sender)
                 return false
             }
