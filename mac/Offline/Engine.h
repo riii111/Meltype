@@ -2,4 +2,5 @@
 // Copyright (C) 2026 Meltype Contributors
 int offline_open(const char *path);
 char *offline_read(const char *input);
+char *offline_candidates(const char *input);
 void offline_free(char *output);

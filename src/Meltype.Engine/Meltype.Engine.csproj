@@ -17,6 +17,7 @@
     <Copyright>Copyright (C) 2026 雪代 / Yukishiro. GPL-3.0-or-later</Copyright>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Offline" />
     <InternalsVisibleTo Include="Meltype.Core" />
     <InternalsVisibleTo Include="Meltype.Core.Tests" />
     <InternalsVisibleTo Include="Meltype.Core.DevTools" />
