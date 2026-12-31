@@ -133,11 +133,10 @@ final class MeltypeInputController: IMKInputController {
         if panel?.isVisible == true {
             panelWatch = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
                 guard let self else { timer.invalidate(); return }
-                if IsSecureEventInputEnabled() || self.owner == nil {
-                    self.reset()
-                } else if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid || self.panel?.isOnActiveSpace != true {
-                    self.hidePanel()
-                } else if AXIsProcessTrusted() && Self.focusedFieldIsSecure(pid) != false {
+                if IsSecureEventInputEnabled() || self.owner == nil
+                    || NSWorkspace.shared.frontmostApplication?.processIdentifier != pid
+                    || self.panel?.isOnActiveSpace != true
+                    || (AXIsProcessTrusted() && Self.focusedFieldIsSecure(pid) != false) {
                     self.reset()
                 }
             }
@@ -147,10 +146,6 @@ final class MeltypeInputController: IMKInputController {
 
     private func dismiss() {
         selection = nil
-        hidePanel()
-    }
-
-    private func hidePanel() {
         panelWatch?.invalidate()
         panelWatch = nil
         panel?.orderOut(nil)
