@@ -16,6 +16,7 @@ final class MeltypeInputController: IMKInputController {
     private var shown = ""
     private var selection: Selection?
     private var panel: ChoicePanel?
+    private var panelWatch: Timer?
     private let current = NSRange(location: NSNotFound, length: 0)
 
     private func allowed(_ client: IMKTextInput) -> Bool {
@@ -123,13 +124,33 @@ final class MeltypeInputController: IMKInputController {
         var rect = NSRect.zero
         _ = client.attributes(forCharacterIndex: state.range.location, lineHeightRectangle: &rect)
         guard selection != nil, owner === client as AnyObject, allowed(client) else { reset(); return true }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { reset(); return true }
         if panel == nil { panel = ChoicePanel() }
         panel?.show(state, at: rect)
+        panelWatch?.invalidate()
+        panelWatch = nil
+        // A focus change can enable secure input without sending another key to the IME.
+        if panel?.isVisible == true {
+            panelWatch = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
+                guard let self else { timer.invalidate(); return }
+                if IsSecureEventInputEnabled() || self.owner == nil {
+                    self.reset()
+                } else if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid || self.panel?.isOnActiveSpace != true {
+                    self.hidePanel()
+                }
+            }
+        }
         return true
     }
 
     private func dismiss() {
         selection = nil
+        hidePanel()
+    }
+
+    private func hidePanel() {
+        panelWatch?.invalidate()
+        panelWatch = nil
         panel?.orderOut(nil)
         panel = nil
     }

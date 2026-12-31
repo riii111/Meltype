@@ -110,7 +110,8 @@ internal static class Engine
                     var w = run[i];
                     var options = converter.Convert(readings[i], null, 32, TextBefore.Nothing);
                     string first = w.Surface.Length == 0 ? raw[w.Start..w.End] : w.Surface;
-                    clauses.Add(options.Count == 1 ? Choices(first, options[0]) : [first, readings[i]]);
+                    clauses.Add(options.Count == 1 ? Choices(first, options[0])
+                        : first == readings[i] || readings[i].Length == 0 ? [first] : [first, readings[i]]);
                 }
                 return;
             }

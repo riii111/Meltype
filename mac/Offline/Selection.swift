@@ -53,7 +53,7 @@ final class ChoicePanel: NSPanel {
         hasShadow = true
         hidesOnDeactivate = false
         ignoresMouseEvents = true
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         isReleasedWhenClosed = false
     }
 
