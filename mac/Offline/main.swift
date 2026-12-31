@@ -11,6 +11,7 @@ func convert(_ raw: String) -> String {
 
 @objc(MeltypeInputController)
 final class MeltypeInputController: IMKInputController {
+    private weak var owner: AnyObject?
     private var raw = ""
     private var shown = ""
     private let current = NSRange(location: NSNotFound, length: 0)
@@ -18,8 +19,31 @@ final class MeltypeInputController: IMKInputController {
     private func allowed(_ client: IMKTextInput) -> Bool {
         guard !IsSecureEventInputEnabled(), let app = client.bundleIdentifier(),
               !app.isEmpty, app != "com.apple.loginwindow", app != "com.apple.SecurityAgent",
-              app == NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
-        return true
+              let front = NSWorkspace.shared.frontmostApplication,
+              app == front.bundleIdentifier else { return false }
+        // Never request Accessibility privileges. Use the upstream check when already trusted.
+        return !AXIsProcessTrusted() || Self.focusedFieldIsSecure(front.processIdentifier) == false
+    }
+
+    private static func focusedFieldIsSecure(_ pid: pid_t) -> Bool? {
+        let application = AXUIElementCreateApplication(pid)
+        // 応答しないアプリからの取得で打鍵を長く止めない。
+        AXUIElementSetMessagingTimeout(application, 0.02)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let field = value as! AXUIElement
+        AXUIElementSetMessagingTimeout(field, 0.02)
+        var subrole: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole)
+        if result == .success, let name = subrole as? String {
+            return name == kAXSecureTextFieldSubrole
+        }
+        guard result == .noValue || result == .attributeUnsupported else { return nil }
+        var role: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role) == .success,
+              let role = role as? String else { return nil }
+        return [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) ? false : nil
     }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
@@ -31,6 +55,8 @@ final class MeltypeInputController: IMKInputController {
             reset()
             return false
         }
+        if owner !== sender as AnyObject { reset() }
+        owner = sender as AnyObject
         guard event.type == .keyDown else { return false }
         if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             commitComposition(sender)
@@ -50,7 +76,7 @@ final class MeltypeInputController: IMKInputController {
                 commitComposition(sender)
                 return false
             }
-            if raw.count >= 128 { commitComposition(sender) }
+            if raw.count >= 128 { commitComposition(sender); owner = sender as AnyObject }
             raw += text
         }
         shown = raw.isEmpty ? "" : convert(raw)
@@ -59,15 +85,21 @@ final class MeltypeInputController: IMKInputController {
     }
 
     private func reset() {
+        owner = nil
         raw = ""
         shown = ""
     }
 
     override func commitComposition(_ sender: Any!) {
-        let text = shown
+        let text = owner === sender as AnyObject ? shown : ""
         reset()
         guard !text.isEmpty, let client = sender as? IMKTextInput, allowed(client) else { return }
         client.insertText(NSAttributedString(string: text), replacementRange: current)
+    }
+
+    override func activateServer(_ sender: Any!) {
+        reset()
+        super.activateServer(sender)
     }
 
     override func deactivateServer(_ sender: Any!) {
