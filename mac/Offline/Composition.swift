@@ -70,7 +70,7 @@ struct Composition {
         return completed
     }
 
-    var hasSuffix: Bool { !suffix.isEmpty }
+    var hasSuffix: Bool { !suffix.isEmpty || (raw.isEmpty && !prefix.isEmpty) }
 
     mutating func backspace() {
         if !suffix.isEmpty {
