@@ -194,6 +194,12 @@ func checkComposition() {
         }
         precondition(english.text == key)
     }
+    var compound = input("nihongo", "日本語")
+    for key in "nyuuryoku" {
+        _ = compound.append(key)
+        precondition(compound.preview.hasPrefix("日本語"))
+    }
+    precondition(compound.text == "日本語入力")
     var box = Composition(context: input("-", "-").afterSpace)
     _ = box.append("[")
     precondition(box.text == "[")

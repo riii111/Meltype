@@ -83,15 +83,15 @@ internal static class Engine
             var units = reading.Units;
             if (units.Count == 0 || units.Any(u => !u.IsKana)) return IntPtr.Zero;
 
-            // Try the pending consonants alone, then include at most one completed kana unit.
-            for (int i = units.Count; i >= units.Count - 1; i--)
+            // Bound reclassification to the last three units, enough for にゅ・う・りょ before 入力.
+            for (int i = units.Count; i >= Math.Max(1, units.Count - 3); i--)
             {
                 int split = i == units.Count ? raw.Length - reading.Pending.Length : units[i].RawStart;
                 if (split == raw.Length) continue;
                 if (split < 4) break;
                 var words = detector.ReadWords(raw[..split]).Words;
                 if (!words.Any() || words.Any(w => w.Kind != SpanKind.Japanese || w.Surface.Length == 0)) continue;
-                var tail = i == units.Count ? "" : units[i].Text;
+                var tail = string.Concat(units.Skip(i).Select(u => u.Text));
                 return Marshal.StringToCoTaskMemUTF8(string.Concat(words.Select(w => w.Surface)) + tail + reading.Pending);
             }
             return IntPtr.Zero;
