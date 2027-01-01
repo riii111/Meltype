@@ -7,14 +7,19 @@ struct Selection {
     private var indices: [Int]
     private(set) var focus: Int
 
-    init?(_ raw: String, preview: String) {
+    init?(_ raw: String, preview: String, adjusted: String? = nil) {
         guard let pointer = offline_candidates(raw) else { return nil }
         defer { offline_free(pointer) }
         let data = Data(bytes: pointer, count: strlen(pointer))
-        guard let parts = try? JSONDecoder().decode([[String]].self, from: data),
+        guard var parts = try? JSONDecoder().decode([[String]].self, from: data),
               parts.allSatisfy({ !$0.isEmpty && !$0.contains("") }),
               parts.map({ $0[0] }).joined() == preview,
               let last = parts.lastIndex(where: { $0.count > 1 }) else { return nil }
+        if let adjusted {
+            // A whole-word correction has no reliable mapping to individual clause boundaries.
+            guard parts.count == 1, preview == raw else { return nil }
+            parts[0] = [adjusted] + parts[0].dropFirst().filter { $0 != adjusted } + [raw]
+        }
         clauses = parts
         indices = Array(repeating: 0, count: parts.count)
         focus = last
