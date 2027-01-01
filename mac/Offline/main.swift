@@ -12,6 +12,7 @@ func convert(_ raw: String) -> String {
 @objc(MeltypeInputController)
 final class MeltypeInputController: IMKInputController {
     private weak var owner: AnyObject?
+    private weak var digitClient: AnyObject?
     private var composition = Composition()
     private var confirmation: (timer: Timer, range: NSRange)?
     private var panel: ChoicePanel?
@@ -58,6 +59,8 @@ final class MeltypeInputController: IMKInputController {
             return false
         }
         guard event.type == .keyDown else { return false }
+        let afterDigit = digitClient === sender as AnyObject
+        digitClient = nil
         if owner !== sender as AnyObject { reset() }
         if let pending = confirmation {
             if event.keyCode == 36 || event.keyCode == 76 { return true }
@@ -124,10 +127,18 @@ final class MeltypeInputController: IMKInputController {
             return true
         default:
             guard let text = event.characters, text.utf8.count == 1,
-                  let ch = text.first, let ascii = ch.asciiValue, (33...126).contains(ascii), !ch.isNumber else {
+                  let ch = text.first, let ascii = ch.asciiValue, (33...126).contains(ascii) else {
                 commitComposition(sender)
                 return false
             }
+            if ch.isNumber {
+                composition.prepareForDigit()
+                commitComposition(sender)
+                // Keep only the numeric context, never the digit itself.
+                if owner == nil { digitClient = sender as AnyObject }
+                return false
+            }
+            if afterDigit && composition.isEmpty { composition = Composition(afterDigit: true) }
             dismiss()
             if let previous = composition.append(ch) {
                 let next = composition
@@ -192,6 +203,7 @@ final class MeltypeInputController: IMKInputController {
     private func reset() {
         dismiss()
         owner = nil
+        digitClient = nil
         confirmation?.timer.invalidate()
         confirmation = nil
         composition = Composition()

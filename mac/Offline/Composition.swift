@@ -10,6 +10,11 @@ struct Composition {
     private var word = ""
     private var literal = false
     var selection: Selection?
+    private var afterDigit = false
+
+    init(afterDigit: Bool = false) {
+        self.afterDigit = afterDigit
+    }
 
     var isEmpty: Bool { prefix.isEmpty && raw.isEmpty && suffix.isEmpty }
     private var body: String { selection?.text ?? word }
@@ -22,10 +27,17 @@ struct Composition {
         }
     }
 
+    private var useJapaneseMarks: Bool {
+        if !raw.isEmpty { return japanese }
+        if literal || afterDigit { return false }
+        // A second mark can reveal a path or operator such as ~/ or !=.
+        return !suffix.contains { "/@_=+*%&|^<>{}".contains($0) }
+    }
+
     var text: String {
         let value = body
         guard !prefix.isEmpty || !suffix.isEmpty else { return value }
-        guard japanese else { return prefix + value + suffix }
+        guard useJapaneseMarks else { return prefix + value + suffix }
         func mapped(_ marks: String) -> String {
             String(marks.map { Self.japanese[$0] ?? $0 })
         }
@@ -53,13 +65,15 @@ struct Composition {
         let boundary = letter && (selection != nil || !suffix.isEmpty)
         if boundary || prefix.count + raw.count + suffix.count >= 128 {
             // A digit is delivered directly, so an operator may start a new segment.
-            let operatorStart = suffix.contains { "/@_=+*%&|^<>{}".contains($0) }
-            let keepASCII = !japanese && (literal || (!raw.isEmpty && !suffix.isEmpty) || operatorStart)
-            completed = text
+            let keepASCII = !useJapaneseMarks && (literal || !suffix.isEmpty)
+            // A leading period becomes part of a path once a letter follows it.
+            let dot = raw.isEmpty && prefix.isEmpty && suffix == "."
+            completed = dot ? "." : text
             self = Composition()
-            literal = keepASCII
+            literal = keepASCII || dot
         }
         if letter {
+            afterDigit = false
             raw.append(ch)
             word = literal ? raw : convert(raw)
         } else if raw.isEmpty && suffix.isEmpty && "[(".contains(ch) {
@@ -71,6 +85,10 @@ struct Composition {
     }
 
     var hasSuffix: Bool { !suffix.isEmpty || (raw.isEmpty && !prefix.isEmpty) }
+
+    mutating func prepareForDigit() {
+        if raw.isEmpty && (suffix.isEmpty || suffix == ".") { afterDigit = true }
+    }
 
     mutating func backspace() {
         if !suffix.isEmpty {
@@ -99,9 +117,19 @@ func checkComposition() {
                              ("hello=kyouha.", "hello=kyouha."), ("+kyouha", "+kyouha"),
                              ("hello,kyouha.", "hello,kyouha."), ("foo;kyouha.", "foo;kyouha."),
                              ("https://example.com/a", "https://example.com/a"),
-                             ("kyouhaharnexus.", "今日はharnexus。"), (".", ".")] {
+                             ("kyouhaharnexus.", "今日はharnexus。"), ("[]", "「」"),
+                             ("[hello]", "[hello]"), ("array[]", "array[]"),
+                             ("!=", "!="), ("~/", "~/"), (".env", ".env")] {
         _ = input(keys, expected)
     }
+    for (key, mark) in zip(",.[]!?()~:;", "、。「」！？（）〜：；") {
+        var single = input(String(key), String(mark))
+        precondition(single.hasSuffix)
+        single.backspace()
+        precondition(single.isEmpty)
+    }
+    var index = Composition(afterDigit: true)
+    precondition(index.append("]") == nil && index.text == "]")
     var picked = input("[kanji", "「感じ")
     precondition(picked.startSelection(space: true))
     picked.selection?.cycle(1)
