@@ -8,7 +8,13 @@ struct Selection {
     private(set) var focus: Int
 
     init?(_ raw: String, preview: String, adjusted: String? = nil, kanaPrefix: String? = nil) {
-        guard let pointer = kanaPrefix.map({ offline_kana_candidates(String(preview.dropFirst($0.count))) }) ?? offline_candidates(raw) else { return nil }
+        let candidates: UnsafeMutablePointer<CChar>?
+        if let kanaPrefix {
+            candidates = offline_kana_candidates(String(preview.dropFirst(kanaPrefix.count)))
+        } else {
+            candidates = offline_candidates(raw)
+        }
+        guard let pointer = candidates else { return nil }
         defer { offline_free(pointer) }
         let data = Data(bytes: pointer, count: strlen(pointer))
         guard var parts = try? JSONDecoder().decode([[String]].self, from: data) else { return nil }

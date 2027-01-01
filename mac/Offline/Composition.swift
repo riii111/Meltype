@@ -19,8 +19,6 @@ private struct EditTail: Decodable {
         let decoder = JSONDecoder()
         return try? decoder.decode(Self.self, from: Data(bytes: pointer, count: strlen(pointer)))
     }
-
-
 }
 
 struct Composition {
@@ -219,7 +217,37 @@ func checkComposition() {
         if index >= 3 { precondition(typing.text == frames[index - 3]) }
     }
     typing.backspace()
-    precondition(typing.text == "入力ちゅ")
+    precondition(typing.text == "にゅうりょくちゅ")
+    for (raw, first, next) in [("utta", "売った", "打った"), ("itta", "言った", "行った"),
+                               ("katta", "買った", "勝った"), ("kitte", "切って", "切手")] {
+        var state = input(raw, first)
+        precondition(state.startSelection(space: true))
+        precondition(state.selection?.choice == first)
+        state.selection?.cycle(1)
+        precondition(state.text == next)
+    }
+    var edit = input("sakujo", "削除")
+    edit.backspace()
+    precondition(edit.text == "さく" && edit.startSelection(space: true))
+    edit.selection?.cycle(1)
+    precondition(edit.text == "咲く")
+    edit.selection = nil
+    for key in "jo" { _ = edit.append(key) }
+    precondition(edit.text == "削除")
+    for expected in ["さく", "さ", ""] {
+        edit.backspace()
+        precondition(edit.text == expected)
+    }
+    var mixedEdit = input("harnexusnosakujo", "harnexusの削除")
+    for expected in ["harnexusのさく", "harnexusのさ", "harnexusの", "harnexus", "harnexu"] {
+        mixedEdit.backspace()
+        precondition(mixedEdit.text == expected)
+    }
+    var doubled = input("utta", "売った")
+    doubled.backspace()
+    precondition(doubled.text == "うっ")
+    doubled.backspace()
+    precondition(doubled.text == "う")
     for key in ["monitor", "dinner", "garageband", "harnexus", "sabiql", "Neovim", "useEffect", "task-dispatch"] {
         var english = Composition()
         for (index, ch) in key.enumerated() {
@@ -227,6 +255,10 @@ func checkComposition() {
             precondition(english.text == convert(String(key.prefix(index + 1))))
         }
         precondition(english.text == key)
+        for removed in 1...key.count {
+            english.backspace()
+            precondition(english.text == String(key.dropLast(removed)))
+        }
     }
     var compound = input("nihongo", "日本語")
     for key in "nyuuryoku" {
