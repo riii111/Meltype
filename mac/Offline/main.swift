@@ -13,7 +13,7 @@ func convert(_ raw: String) -> String {
 final class MeltypeInputController: IMKInputController {
     private weak var owner: AnyObject?
     private var composition = Composition()
-    private var confirmation: Timer?
+    private var confirmation: (timer: Timer, range: NSRange)?
     private var panel: ChoicePanel?
     private var panelWatch: Timer?
     private let current = NSRange(location: NSNotFound, length: 0)
@@ -49,27 +49,20 @@ final class MeltypeInputController: IMKInputController {
     }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
-        Int(NSEvent.EventTypeMask.keyDown.rawValue | NSEvent.EventTypeMask.keyUp.rawValue)
+        Int(NSEvent.EventTypeMask.keyDown.rawValue)
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        let isReturn = event.keyCode == 36 || event.keyCode == 76
-        if event.type == .keyUp {
-            if isReturn && confirmation != nil {
-                commitComposition(sender)
-                return true
-            }
-            return false
-        }
         guard let client = sender as? IMKTextInput, allowed(client) else {
             reset()
             return false
         }
         guard event.type == .keyDown else { return false }
         if owner !== sender as AnyObject { reset() }
-        if confirmation != nil {
-            if isReturn { return true }
-            commitComposition(sender)
+        if let pending = confirmation {
+            if event.keyCode == 36 || event.keyCode == 76 { return true }
+            finishConfirmation(pending.timer)
+            guard allowed(client) else { return false }
         }
         owner = sender as AnyObject
         if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
@@ -120,17 +113,14 @@ final class MeltypeInputController: IMKInputController {
                 commitComposition(sender)
                 return true
             }
-            confirmation = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] timer in
-                guard let self, let client = self.owner as? IMKTextInput else { timer.invalidate(); return }
-                guard !IsSecureEventInputEnabled() else { self.reset(); return }
-                guard !CGEventSource.keyState(.combinedSessionState, key: code) else { return }
-                timer.invalidate()
-                guard self.allowed(client), client.markedRange() == marked, self.confirmation === timer else {
-                    self.reset()
-                    return
+            let timer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] timer in
+                guard let self else { timer.invalidate(); return }
+                guard !IsSecureEventInputEnabled(), self.owner != nil else { self.reset(); return }
+                if !CGEventSource.keyState(.combinedSessionState, key: code) {
+                    self.finishConfirmation(timer)
                 }
-                self.commitComposition(client)
             }
+            confirmation = (timer, marked)
             return true
         default:
             guard let text = event.characters, text.utf8.count == 1,
@@ -150,6 +140,15 @@ final class MeltypeInputController: IMKInputController {
         let shown = composition.text
         client.setMarkedText(NSAttributedString(string: shown), selectionRange: NSRange(location: shown.utf16.count, length: 0), replacementRange: current)
         return true
+    }
+
+    private func finishConfirmation(_ timer: Timer) {
+        timer.invalidate()
+        guard let pending = confirmation, pending.timer === timer,
+              let client = owner as? IMKTextInput, allowed(client),
+              client.markedRange() == pending.range else { reset(); return }
+        guard confirmation?.timer === timer else { return }
+        commitComposition(client)
     }
 
     private func present(_ client: IMKTextInput) -> Bool {
@@ -193,7 +192,7 @@ final class MeltypeInputController: IMKInputController {
     private func reset() {
         dismiss()
         owner = nil
-        confirmation?.invalidate()
+        confirmation?.timer.invalidate()
         confirmation = nil
         composition = Composition()
     }
