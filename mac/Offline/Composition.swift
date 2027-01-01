@@ -66,6 +66,14 @@ struct Composition {
         return mapped(prefix) + value + mapped(suffix)
     }
 
+    // Only the marked display may borrow a Japanese prefix. Commit and selection use the full detection.
+    var preview: String {
+        guard !literal, selection == nil, suffix.isEmpty, raw.count >= 5, word == raw,
+              let display = offline_preview(raw) else { return text }
+        defer { offline_free(display) }
+        return prefix + String(cString: display)
+    }
+
     var range: NSRange {
         guard let selection else { return NSRange(location: text.utf16.count, length: 0) }
         var range = selection.range
@@ -170,6 +178,28 @@ func checkComposition() {
         single.backspace()
         precondition(single.isEmpty)
     }
+    var typing = Composition()
+    let frames = ["入", "入r", "入ry", "入りょ", "入りょk", "入力", "入力c", "入力ch", "入力ちゅ", "入力中"]
+    for (index, key) in "nyuuryokuchuu".enumerated() {
+        _ = typing.append(key)
+        if index >= 3 { precondition(typing.preview == frames[index - 3]) }
+    }
+    typing.backspace()
+    precondition(typing.preview == "入力ちゅ" && typing.text == "nyuuryokuchu")
+    for key in ["monitor", "dinner", "garageband", "harnexus", "sabiql", "Neovim", "useEffect", "task-dispatch"] {
+        var english = Composition()
+        for ch in key {
+            _ = english.append(ch)
+            precondition(english.preview == english.text)
+        }
+        precondition(english.text == key)
+    }
+    var compound = input("nihongo", "日本語")
+    for key in "nyuuryoku" {
+        _ = compound.append(key)
+        precondition(compound.preview.hasPrefix("日本語"))
+    }
+    precondition(compound.text == "日本語入力")
     var box = Composition(context: input("-", "-").afterSpace)
     _ = box.append("[")
     precondition(box.text == "[")

@@ -181,7 +181,7 @@ final class MeltypeInputController: IMKInputController {
                 composition = next
             }
         }
-        let shown = composition.text
+        let shown = composition.preview
         client.setMarkedText(NSAttributedString(string: shown), selectionRange: NSRange(location: shown.utf16.count, length: 0), replacementRange: current)
         return true
     }

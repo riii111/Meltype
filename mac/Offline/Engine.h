@@ -5,3 +5,4 @@ char *offline_read(const char *input);
 char *offline_candidates(const char *input);
 void offline_free(char *output);
 int offline_terminal_prose(const char *line);
+char *offline_preview(const char *input);
