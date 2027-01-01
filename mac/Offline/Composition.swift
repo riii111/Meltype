@@ -9,10 +9,31 @@ struct Composition {
     private var suffix = ""
     private var word = ""
     private var literal = false
+    enum Continuation { case none, list, checkbox, code }
+    private var context: Continuation
+    private var inCode: Bool {
+        (context == .code) != (suffix.filter { $0 == "`" }.count % 2 == 1)
+    }
+
+    var afterSpace: Continuation {
+        if inCode { return .code }
+        if ["-", "*", "+"].contains(text) { return .list }
+        if context == .list && text == "[" { return .checkbox }
+        return .none
+    }
+
+    var afterNumber: Continuation { inCode ? .code : .none }
+
+    private var markdown: Bool {
+        context == .code || suffix.contains("`") || prefix == "[[" || prefix == "![" ||
+        prefix == "~~" || suffix.contains("](") || suffix.contains("~~") ||
+        (context == .list && prefix == "[") || (context == .checkbox && suffix.hasPrefix("]"))
+    }
     var selection: Selection?
     private var afterDigit = false
 
-    init(afterDigit: Bool = false) {
+    init(afterDigit: Bool = false, context: Continuation = .none) {
+        self.context = context
         self.afterDigit = afterDigit
     }
 
@@ -28,6 +49,7 @@ struct Composition {
     }
 
     private var useJapaneseMarks: Bool {
+        if markdown { return false }
         if !raw.isEmpty { return japanese }
         if literal || afterDigit { return false }
         // A second mark can reveal a path or operator such as ~/ or !=.
@@ -61,14 +83,32 @@ struct Composition {
     // The caller inserts the completed segment and marks the new one in the same key event.
     mutating func append(_ ch: Character) -> String? {
         var completed: String?
+        if inCode && suffix.count < 128 {
+            suffix.append(ch)
+            return nil
+        }
+        if raw.isEmpty && prefix.isEmpty && ((suffix == "!" && ch == "[") || (suffix == "~" && ch == "~")) {
+            prefix = suffix + String(ch)
+            suffix = ""
+            return nil
+        }
+        // Keep Japanese punctuation outside a code span independent of its contents.
+        if !isEmpty && !inCode && ((ch == "`") != suffix.hasSuffix("`")) {
+            let previous = text
+            self = Composition()
+            _ = append(ch)
+            return previous
+        }
         let letter = ch.isLetter || (ch == "-" && !raw.isEmpty && suffix.isEmpty)
         let boundary = letter && (selection != nil || !suffix.isEmpty)
         if boundary || prefix.count + raw.count + suffix.count >= 128 {
             // A digit is delivered directly, so an operator may start a new segment.
             let keepASCII = !useJapaneseMarks && (literal || !suffix.isEmpty)
+            let next: Continuation = inCode ? .code : .none
             completed = text
-            self = Composition()
+            self = Composition(context: next)
             literal = keepASCII
+            if inCode { suffix.append(ch); return completed }
         }
         if letter {
             afterDigit = false
@@ -96,6 +136,7 @@ struct Composition {
             word = raw.isEmpty || literal ? raw : convert(raw)
         } else if !prefix.isEmpty {
             prefix.removeLast()
+            if prefix == "!" || prefix == "~" { suffix = prefix; prefix = "" }
         }
         if isEmpty { self = Composition() }
     }
@@ -117,7 +158,10 @@ func checkComposition() {
                              ("https://example.com/a", "https://example.com/a"),
                              ("kyouhaharnexus.", "今日はharnexus。"), ("[]", "「」"),
                              ("[hello]", "[hello]"), ("array[]", "array[]"),
-                             ("!=", "!="), ("~/", "~/"), (".env", ".env"), (".kyouha", "。今日は")] {
+                             ("kyouha.`kanji`kinou.", "今日は。`kanji`昨日。"),
+                             ("`kyouha`", "`kyouha`"), ("```rust", "```rust"), ("![]()", "![]()"),
+                             ("[[kanji]]", "[[感じ]]"), ("[kanji](url)", "[感じ](url)"),
+                             ("~~kanji~~", "~~感じ~~"), ("!=", "!="), ("~/", "~/"), (".env", ".env"), (".kyouha", "。今日は")] {
         _ = input(keys, expected)
     }
     for (key, mark) in zip(",.[]!?()~:;", "、。「」！？（）〜：；") {
@@ -126,6 +170,15 @@ func checkComposition() {
         single.backspace()
         precondition(single.isEmpty)
     }
+    var box = Composition(context: input("-", "-").afterSpace)
+    _ = box.append("[")
+    precondition(box.text == "[")
+    box = Composition(context: box.afterSpace)
+    _ = box.append("]")
+    precondition(box.text == "]")
+    precondition(offline_terminal_prose("ls -la") == 0 && offline_terminal_prose("git --help") == 0)
+    precondition(offline_terminal_prose("› ") == 1 && offline_terminal_prose("// ") == 1)
+    precondition(offline_terminal_prose("let s = \"") == 1)
     var index = Composition(afterDigit: true)
     precondition(index.append("]") == nil && index.text == "]")
     var picked = input("[kanji", "「感じ")
