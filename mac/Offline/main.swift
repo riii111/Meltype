@@ -12,9 +12,8 @@ func convert(_ raw: String) -> String {
 @objc(MeltypeInputController)
 final class MeltypeInputController: IMKInputController {
     private weak var owner: AnyObject?
-    private var raw = ""
-    private var shown = ""
-    private var selection: Selection?
+    private var composition = Composition()
+    private weak var returnClient: AnyObject?
     private var panel: ChoicePanel?
     private var panelWatch: Timer?
     private let current = NSRange(location: NSNotFound, length: 0)
@@ -61,69 +60,79 @@ final class MeltypeInputController: IMKInputController {
         if owner !== sender as AnyObject { reset() }
         owner = sender as AnyObject
         guard event.type == .keyDown else { return false }
+        let isReturn = event.keyCode == 36 || event.keyCode == 76
+        if isReturn && event.isARepeat && returnClient === sender as AnyObject { return true }
+        returnClient = nil
         if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             commitComposition(sender)
             return false
         }
         switch event.keyCode {
         case 49, 125, 126:
-            guard !raw.isEmpty else { return false }
-            let opening = selection == nil
-            if opening {
-                selection = Selection(raw, preview: shown)
-                guard let state = selection, event.keyCode != 49 || NSMaxRange(state.range) == shown.utf16.count else {
-                    commitComposition(sender)
-                    return false
-                }
+            guard !composition.isEmpty else { return false }
+            let opening = composition.selection == nil
+            if opening && !composition.startSelection(space: event.keyCode == 49) {
+                commitComposition(sender)
+                return false
             }
             if event.keyCode == 49 || !opening {
                 let backwards = event.keyCode == 126 || (event.keyCode == 49 && event.modifierFlags.contains(.shift))
-                selection?.cycle(backwards ? -1 : 1)
+                composition.selection?.cycle(backwards ? -1 : 1)
             }
             return present(client)
         case 123, 124:
-            guard selection != nil else {
+            guard composition.selection != nil else {
                 commitComposition(sender)
                 return false
             }
-            selection?.move(event.keyCode == 123 ? -1 : 1)
+            composition.selection?.move(event.keyCode == 123 ? -1 : 1)
             return present(client)
         case 51, 53:
-            if selection != nil {
+            guard !composition.isEmpty else { return false }
+            if composition.selection != nil && (!composition.hasSuffix || event.keyCode == 53) {
+                composition.selection = nil
                 dismiss()
-                break
+            } else if event.keyCode == 53 {
+                reset()
+            } else {
+                composition.backspace()
             }
-            guard !raw.isEmpty else { return false }
-            if event.keyCode == 53 { reset() } else { raw.removeLast() }
         case 36, 76:
-            guard !raw.isEmpty else { return false }
+            guard !composition.isEmpty else { return false }
             commitComposition(sender)
+            returnClient = sender as AnyObject
             return true
         default:
             guard let text = event.characters, text.utf8.count == 1,
-                  let ch = text.first, ch.isASCII, ch.isLetter || (ch == "-" && !raw.isEmpty) else {
+                  let ch = text.first, let ascii = ch.asciiValue, (33...126).contains(ascii), !ch.isNumber else {
                 commitComposition(sender)
                 return false
             }
-            if selection != nil || raw.count >= 128 { commitComposition(sender); owner = sender as AnyObject }
-            raw += text
+            dismiss()
+            if let previous = composition.append(ch) {
+                let next = composition
+                composition = Composition()
+                client.insertText(NSAttributedString(string: previous), replacementRange: current)
+                guard owner === sender as AnyObject, composition.isEmpty, allowed(client) else { return false }
+                composition = next
+            }
         }
-        shown = raw.isEmpty ? "" : convert(raw)
+        let shown = composition.text
         client.setMarkedText(NSAttributedString(string: shown), selectionRange: NSRange(location: shown.utf16.count, length: 0), replacementRange: current)
         return true
     }
 
     private func present(_ client: IMKTextInput) -> Bool {
-        guard let state = selection, allowed(client) else { reset(); return false }
-        shown = state.text
-        let marked = NSMutableAttributedString(string: shown)
-        marked.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: state.range)
-        client.setMarkedText(marked, selectionRange: state.range, replacementRange: current)
+        guard let state = composition.selection, allowed(client) else { reset(); return false }
+        let range = composition.range
+        let marked = NSMutableAttributedString(string: composition.text)
+        marked.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: range)
+        client.setMarkedText(marked, selectionRange: range, replacementRange: current)
         // Marking text can synchronously end the session or change the active client.
-        guard selection != nil, owner === client as AnyObject, allowed(client) else { reset(); return true }
+        guard composition.selection != nil, owner === client as AnyObject, allowed(client) else { reset(); return true }
         var rect = NSRect.zero
-        _ = client.attributes(forCharacterIndex: state.range.location, lineHeightRectangle: &rect)
-        guard selection != nil, owner === client as AnyObject, allowed(client) else { reset(); return true }
+        _ = client.attributes(forCharacterIndex: range.location, lineHeightRectangle: &rect)
+        guard composition.selection != nil, owner === client as AnyObject, allowed(client) else { reset(); return true }
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { reset(); return true }
         if panel == nil { panel = ChoicePanel() }
         panel?.show(state, at: rect)
@@ -145,7 +154,6 @@ final class MeltypeInputController: IMKInputController {
     }
 
     private func dismiss() {
-        selection = nil
         panelWatch?.invalidate()
         panelWatch = nil
         panel?.orderOut(nil)
@@ -155,12 +163,12 @@ final class MeltypeInputController: IMKInputController {
     private func reset() {
         dismiss()
         owner = nil
-        raw = ""
-        shown = ""
+        returnClient = nil
+        composition = Composition()
     }
 
     override func commitComposition(_ sender: Any!) {
-        let text = owner === sender as AnyObject ? shown : ""
+        let text = owner === sender as AnyObject ? composition.text : ""
         reset()
         guard !text.isEmpty, let client = sender as? IMKTextInput, allowed(client) else { return }
         client.insertText(NSAttributedString(string: text), replacementRange: current)
@@ -179,6 +187,7 @@ final class MeltypeInputController: IMKInputController {
 
 guard let path = Bundle.main.resourcePath, offline_open(path) == 1 else { exit(1) }
 if CommandLine.arguments.contains("--check") {
+    checkComposition()
     guard var single = Selection("kanji", preview: convert("kanji")),
           single.choice == "感じ", var yesterday = Selection("kinou", preview: convert("kinou")), yesterday.text == "昨日", Selection("hello", preview: convert("hello")) == nil,
           var mixed = Selection("kyouhaharnexusnokanji", preview: convert("kyouhaharnexusnokanji")) else { exit(2) }
