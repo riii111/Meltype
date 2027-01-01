@@ -57,12 +57,12 @@ final class MeltypeInputController: IMKInputController {
             reset()
             return false
         }
-        if owner !== sender as AnyObject { reset() }
-        owner = sender as AnyObject
         guard event.type == .keyDown else { return false }
         let isReturn = event.keyCode == 36 || event.keyCode == 76
         if isReturn && event.isARepeat && returnClient === sender as AnyObject { return true }
         returnClient = nil
+        if owner !== sender as AnyObject { reset() }
+        owner = sender as AnyObject
         if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             commitComposition(sender)
             return false

@@ -52,7 +52,7 @@ struct Composition {
         let letter = ch.isLetter || (ch == "-" && !raw.isEmpty && suffix.isEmpty)
         let boundary = letter && (selection != nil || !suffix.isEmpty)
         if boundary || prefix.count + raw.count + suffix.count >= 128 {
-            let keepASCII = !japanese && !raw.isEmpty && (literal || suffix.contains(where: { ".[(/:@_".contains($0) }))
+            let keepASCII = !japanese && !raw.isEmpty && (literal || suffix.contains(where: { ".[(/:@_=+*%&|^<>!{}?~".contains($0) }))
             completed = text
             self = Composition()
             literal = keepASCII
@@ -94,6 +94,7 @@ func checkComposition() {
     for (keys, expected) in [("kyouha.", "今日は。"), ("kyouha,!?~:;", "今日は、！？〜：；"),
                              ("[kanji]", "「感じ」"), ("(kinou)", "（昨日）"),
                              ("hello!", "hello!"), ("array[i]", "array[i]"),
+                             ("hello=kyouha.", "hello=kyouha."),
                              ("https://example.com/a", "https://example.com/a"),
                              ("kyouhaharnexus.", "今日はharnexus。"), (".", ".")] {
         _ = input(keys, expected)
