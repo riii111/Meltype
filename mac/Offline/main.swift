@@ -33,7 +33,7 @@ final class MeltypeInputController: IMKInputController {
         return offline_terminal_prose(String(line)) == 1
     }
 
-    private func follow(_ sender: Any, _ next: Composition.Continuation, number: Bool = false) {
+    private func follow(_ sender: Any!, _ next: Composition.Continuation, number: Bool = false) {
         commitComposition(sender)
         if owner == nil {
             continuationClient = sender as AnyObject
