@@ -66,17 +66,15 @@ struct Composition {
         if boundary || prefix.count + raw.count + suffix.count >= 128 {
             // A digit is delivered directly, so an operator may start a new segment.
             let keepASCII = !useJapaneseMarks && (literal || !suffix.isEmpty)
-            // A leading period becomes part of a path once a letter follows it.
-            let dot = raw.isEmpty && prefix.isEmpty && suffix == "."
-            completed = dot ? "." : text
+            completed = text
             self = Composition()
-            literal = keepASCII || dot
+            literal = keepASCII
         }
         if letter {
             afterDigit = false
             raw.append(ch)
             word = literal ? raw : convert(raw)
-        } else if raw.isEmpty && suffix.isEmpty && "[(".contains(ch) {
+        } else if raw.isEmpty && suffix.isEmpty && "[(.".contains(ch) {
             prefix.append(ch)
         } else {
             suffix.append(ch)
@@ -87,7 +85,7 @@ struct Composition {
     var hasSuffix: Bool { !suffix.isEmpty || (raw.isEmpty && !prefix.isEmpty) }
 
     mutating func prepareForDigit() {
-        if raw.isEmpty && (suffix.isEmpty || suffix == ".") { afterDigit = true }
+        if raw.isEmpty && suffix.isEmpty { afterDigit = true }
     }
 
     mutating func backspace() {
@@ -119,7 +117,7 @@ func checkComposition() {
                              ("https://example.com/a", "https://example.com/a"),
                              ("kyouhaharnexus.", "今日はharnexus。"), ("[]", "「」"),
                              ("[hello]", "[hello]"), ("array[]", "array[]"),
-                             ("!=", "!="), ("~/", "~/"), (".env", ".env")] {
+                             ("!=", "!="), ("~/", "~/"), (".env", ".env"), (".kyouha", "。今日は")] {
         _ = input(keys, expected)
     }
     for (key, mark) in zip(",.[]!?()~:;", "、。「」！？（）〜：；") {
