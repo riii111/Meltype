@@ -66,6 +66,14 @@ struct Composition {
         return mapped(prefix) + value + mapped(suffix)
     }
 
+    // Only the marked display may borrow a Japanese prefix. Commit and selection use the full detection.
+    var preview: String {
+        guard !literal, selection == nil, suffix.isEmpty, word == raw,
+              let display = offline_preview(raw) else { return text }
+        defer { offline_free(display) }
+        return prefix + String(cString: display)
+    }
+
     var range: NSRange {
         guard let selection else { return NSRange(location: text.utf16.count, length: 0) }
         var range = selection.range

@@ -19,6 +19,7 @@ internal partial class CandidateJson : JsonSerializerContext { }
 internal static class Engine
 {
     private static Func<LanguageDetector>? create;
+    private static LanguageLexicon lexicon = null!;
     private static KanaKanjiConverter converter = null!;
 
     [UnmanagedCallersOnly(EntryPoint = "offline_open")]
@@ -29,10 +30,10 @@ internal static class Engine
             var root = Marshal.PtrToStringUTF8(path)!;
             var dictionary = SystemDictionary.Load(Path.Combine(root, "meltype.dic"));
             var romaji = new RomajiConverter(RomajiTable.CreateStandard());
-            var words = LanguageLexicon.Load(dictionary, romaji, root);
+            lexicon = LanguageLexicon.Load(dictionary, romaji, root);
             converter = new KanaKanjiConverter(dictionary);
             // LanguageDetector caches the previous input. Never share it across calls.
-            create = () => new LanguageDetector(words, romaji, converter);
+            create = () => new LanguageDetector(lexicon, romaji, converter);
             return 1;
         }
         catch { return 0; }
@@ -53,6 +54,34 @@ internal static class Engine
                 offset = w.End;
             }
             return offset == raw.Length ? Marshal.StringToCoTaskMemUTF8(output.ToString()) : IntPtr.Zero;
+        }
+        catch { return IntPtr.Zero; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "offline_preview")]
+    public static IntPtr Preview(IntPtr input)
+    {
+        try
+        {
+            var raw = Marshal.PtrToStringUTF8(input)!;
+            if (raw.Length < 5 || raw.Any(c => c is < 'a' or > 'z') || lexicon.IsEnglish(raw)) return IntPtr.Zero;
+            var detector = create!();
+            var reading = detector.Romaji.Convert(raw);
+            var units = reading.Units;
+            if (units.Count == 0 || units.Any(u => !u.IsKana)) return IntPtr.Zero;
+
+            // Try the pending consonants alone, then include at most one completed kana unit.
+            for (int i = units.Count; i >= units.Count - 1; i--)
+            {
+                int split = i == units.Count ? raw.Length - reading.Pending.Length : units[i].RawStart;
+                if (split == raw.Length) continue;
+                if (split < 4) break;
+                var words = detector.ReadWords(raw[..split]).Words;
+                if (!words.Any() || words.Any(w => w.Kind != SpanKind.Japanese || w.Surface.Length == 0)) continue;
+                var tail = i == units.Count ? "" : units[i].Text;
+                return Marshal.StringToCoTaskMemUTF8(string.Concat(words.Select(w => w.Surface)) + tail + reading.Pending);
+            }
+            return IntPtr.Zero;
         }
         catch { return IntPtr.Zero; }
     }
