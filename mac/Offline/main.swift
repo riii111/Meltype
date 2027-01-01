@@ -98,20 +98,61 @@ final class MeltypeInputController: IMKInputController {
             guard allowed(client) else { return false }
         }
         owner = sender as AnyObject
-        if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let control = modifiers == .control || modifiers == [.control, .shift]
+        let letter = control ? event.charactersIgnoringModifiers?.lowercased() : nil
+        var code = event.keyCode
+        if !composition.isEmpty {
+            let form: Composition.Form?
+            switch (modifiers, letter, code) {
+            case (.control, "j", _), ([], _, 97): form = .hiragana
+            case (.control, "k", _), ([], _, 98): form = .katakana
+            case (.shift, _, 100): form = .halfKana
+            case (.control, "l", _), ([], _, 101): form = .wideLatin
+            case (.control, ";", _), (.control, ":", _), ([.control, .shift], ":", _), ([.control, .shift], ";", _),
+                 ([], _, 100), ([], _, 109): form = .latin
+            default: form = nil
+            }
+            if let form {
+                if composition.apply(form) {
+                    dismiss()
+                    return mark(client)
+                }
+                // A control character must not submit a partially composed prompt.
+                return true
+            }
+        }
+        if modifiers == .control && !composition.isEmpty {
+            switch letter {
+            case "h": code = 51
+            case "n": code = 125
+            case "p": code = 126
+            case "b" where composition.selection != nil: code = 123
+            case "f" where composition.selection != nil: code = 124
+            case "v" where composition.selection != nil: code = 121
+            case "r" where composition.selection != nil: code = 116
+            default:
+                guard code == 51 else { commitComposition(sender); return false }
+                code = 53
+            }
+        } else if !modifiers.intersection([.command, .control, .option]).isEmpty {
             commitComposition(sender)
             return false
         }
-        switch event.keyCode {
+        switch code {
+        case 116, 121:
+            guard composition.selection != nil else { commitComposition(sender); return false }
+            composition.selection?.page(code == 121 ? 1 : -1)
+            return present(client)
         case 49, 125, 126:
             guard !composition.isEmpty else { return false }
             let opening = composition.selection == nil
-            if opening && !composition.startSelection(space: event.keyCode == 49) {
-                follow(sender, event.keyCode == 49 ? composition.afterSpace : .none)
+            if opening && !composition.startSelection(space: code == 49) {
+                follow(sender, code == 49 ? composition.afterSpace : .none)
                 return false
             }
-            if event.keyCode == 49 || !opening {
-                let backwards = event.keyCode == 126 || (event.keyCode == 49 && event.modifierFlags.contains(.shift))
+            if code == 49 || !opening || control {
+                let backwards = code == 126 || (code == 49 && event.modifierFlags.contains(.shift))
                 composition.selection?.cycle(backwards ? -1 : 1)
             }
             return present(client)
@@ -120,14 +161,14 @@ final class MeltypeInputController: IMKInputController {
                 commitComposition(sender)
                 return false
             }
-            composition.selection?.move(event.keyCode == 123 ? -1 : 1)
+            composition.selection?.move(code == 123 ? -1 : 1)
             return present(client)
         case 51, 53:
             guard !composition.isEmpty else { return false }
-            if composition.selection != nil && (!composition.hasSuffix || event.keyCode == 53) {
+            if composition.selection != nil && (!composition.hasSuffix || code == 53) {
                 composition.selection = nil
                 dismiss()
-            } else if event.keyCode == 53 {
+            } else if code == 53 {
                 reset()
             } else {
                 composition.backspace()
@@ -181,6 +222,10 @@ final class MeltypeInputController: IMKInputController {
                 composition = next
             }
         }
+        return mark(client)
+    }
+
+    private func mark(_ client: IMKTextInput) -> Bool {
         let shown = composition.text
         client.setMarkedText(NSAttributedString(string: shown), selectionRange: NSRange(location: shown.utf16.count, length: 0), replacementRange: current)
         return true

@@ -12,6 +12,7 @@ using Meltype.Engine.Conversion;
 using Meltype.Engine.Detection;
 using Meltype.Engine.Lexicon;
 using Meltype.Engine.Romaji;
+using Meltype.Engine.Text;
 
 internal record EditUnit(int Length, string Text);
 internal record EditTail(string Prefix, bool Japanese, List<EditUnit> Units);
@@ -153,6 +154,52 @@ internal static class Engine
             foreach (var unit in result.Units)
                 yield return unit with { RawStart = start + unit.RawStart, RawEnd = start + unit.RawEnd };
         }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "offline_form")]
+    public static IntPtr Form(IntPtr input, int form, int isReading)
+    {
+        try
+        {
+            var raw = Marshal.PtrToStringUTF8(input)!;
+            string value;
+            if (form == 9) value = Kana.ToFullWidth(raw);
+            else
+            {
+                var reading = isReading != 0 ? raw : KanaReading(raw);
+                value = form switch
+                {
+                    6 => Kana.ToHiragana(reading),
+                    7 => Kana.ToKatakana(reading),
+                    8 => Kana.ToHalfWidthKatakana(reading),
+                    _ => raw
+                };
+            }
+            return Marshal.StringToCoTaskMemUTF8(value);
+        }
+        catch { return IntPtr.Zero; }
+    }
+
+    private static string KanaReading(string raw)
+    {
+        var detector = create!();
+        var words = detector.ReadWords(raw).Words;
+        if (words.All(w => w.Kind != SpanKind.Japanese)) return detector.Romaji.ToKana(raw);
+        var reading = new StringBuilder();
+        for (int i = 0; i < words.Count;)
+        {
+            int start = i;
+            if (words[i].Kind != SpanKind.Japanese)
+            {
+                reading.Append(raw[words[i].Start..words[i].End]);
+                i++;
+                continue;
+            }
+            while (i < words.Count && words[i].Kind == SpanKind.Japanese) i++;
+            var run = words.Skip(start).Take(i - start).ToList();
+            foreach (var unit in ReadRun(detector.Romaji, raw, run)) reading.Append(unit.Text);
+        }
+        return reading.ToString();
     }
 
     [UnmanagedCallersOnly(EntryPoint = "offline_edit_tail")]

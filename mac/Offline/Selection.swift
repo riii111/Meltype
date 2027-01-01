@@ -55,6 +55,12 @@ struct Selection {
         }
     }
 
+    static let pageSize = 7
+
+    mutating func page(_ direction: Int) {
+        indices[focus] = min(options.count - 1, max(0, index + direction * Self.pageSize))
+    }
+
     var index: Int { indices[focus] }
 }
 
@@ -73,8 +79,8 @@ final class ChoicePanel: NSPanel {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: rect.minX, y: rect.midY)) }),
               rect.height > 0 else { orderOut(nil); return }
         let bounds = screen.visibleFrame
-        let first = state.index / 7 * 7
-        let rows = state.options[first...].prefix(7).enumerated().map { offset, value in
+        let first = state.index / Selection.pageSize * Selection.pageSize
+        let rows = state.options[first...].prefix(Selection.pageSize).enumerated().map { offset, value in
             let row = NSTextField(labelWithString: "  " + value + "  ")
             row.font = .systemFont(ofSize: 16)
             if first + offset == state.index {

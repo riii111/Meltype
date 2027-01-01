@@ -20,6 +20,24 @@ Markdown の `- [ ]`、`- [x]`、`[[感じ]]`、`[感じ](url)`、`![]()`、`~~�
 空白や数字をまたぐときは同じ入力先で直前の記法の種類だけを引き継ぐ。
 改行をまたぐコードブロック、確定済みの文字の編集、複雑な入れ子にはABCを使う。
 
+## 未確定文字のショートカット
+
+表記の切り替えは未確定の語全体に適用する。候補選択中なら一覧を閉じる。Enterで確定するまで別の表記に切り替えられる。
+未確定文字がない場合はアプリにキーを渡す。ファンクションキーにはFnが必要な場合がある。
+
+- Ctrl＋J / F6: ひらがな
+- Ctrl＋K / F7: カタカナ
+- Ctrl＋L / F9: 全角ローマ字
+- Ctrl＋; / Ctrl＋: / F8 / F10: 入力した半角ローマ字
+- Shift＋F8: 半角カタカナ
+- Ctrl＋N / Ctrl＋P: 次候補 / 前候補
+- Ctrl＋B / Ctrl＋F: 候補選択中に前の文節 / 次の文節
+- Ctrl＋V / Ctrl＋R、Page Down / Page Up: 候補選択中に7件先 / 7件前
+- Ctrl＋H / Ctrl＋Delete（後退キー）: Backspace / Escと同じ操作
+
+[macOSの標準割り当て](https://support.apple.com/ja-jp/guide/japanese-input-method/jpim10263/6.3/mac/26)に合わせ、Ctrl＋; と F8 は半角ローマ字に固定する。
+半角カタカナのShift＋F8は個人版独自の割り当て。macOS標準IMEの設定は参照しない。
+
 ## ターミナル
 
 Rex、Terminal、iTerm2、WezTerm、Alacritty、Ghostty、kitty、Warpでは原則として英数を直接入力する。
