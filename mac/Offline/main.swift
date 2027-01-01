@@ -12,7 +12,35 @@ func convert(_ raw: String) -> String {
 @objc(MeltypeInputController)
 final class MeltypeInputController: IMKInputController {
     private weak var owner: AnyObject?
-    private weak var digitClient: AnyObject?
+    private weak var continuationClient: AnyObject?
+    private var continuation = Composition.Continuation.none
+    private var digit = false
+
+    private static let terminals: Set<String> = [
+        "com.superlogical.rex", "com.apple.Terminal", "com.googlecode.iterm2", "com.github.wez.wezterm",
+        "org.alacritty", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "dev.warp.Warp-Stable"
+    ]
+
+    private func terminalProse(_ client: IMKTextInput) -> Bool {
+        let cursor = client.selectedRange()
+        guard cursor.location != NSNotFound, cursor.location > 0, cursor.length == 0 else { return false }
+        let count = min(cursor.location, 256)
+        let range = NSRange(location: cursor.location - count, length: count)
+        guard let value = client.attributedSubstring(from: range)?.string, value.utf16.count == count else { return false }
+        let line = value.split(omittingEmptySubsequences: false, whereSeparator: { $0.isNewline }).last ?? ""
+        // A partial command could look like a chat prompt.
+        guard line.utf16.count < count || count == cursor.location else { return false }
+        return offline_terminal_prose(String(line)) == 1
+    }
+
+    private func follow(_ sender: Any, _ next: Composition.Continuation, number: Bool = false) {
+        commitComposition(sender)
+        if owner == nil {
+            continuationClient = sender as AnyObject
+            continuation = next
+            digit = number
+        }
+    }
     private var composition = Composition()
     private var confirmation: (timer: Timer, range: NSRange)?
     private var panel: ChoicePanel?
@@ -59,8 +87,10 @@ final class MeltypeInputController: IMKInputController {
             return false
         }
         guard event.type == .keyDown else { return false }
-        let afterDigit = digitClient === sender as AnyObject
-        digitClient = nil
+        let same = continuationClient === sender as AnyObject
+        let afterDigit = same && digit
+        let context: Composition.Continuation = same ? continuation : .none
+        continuationClient = nil
         if owner !== sender as AnyObject { reset() }
         if let pending = confirmation {
             if event.keyCode == 36 || event.keyCode == 76 { return true }
@@ -77,7 +107,7 @@ final class MeltypeInputController: IMKInputController {
             guard !composition.isEmpty else { return false }
             let opening = composition.selection == nil
             if opening && !composition.startSelection(space: event.keyCode == 49) {
-                commitComposition(sender)
+                follow(sender, event.keyCode == 49 ? composition.afterSpace : .none)
                 return false
             }
             if event.keyCode == 49 || !opening {
@@ -133,12 +163,15 @@ final class MeltypeInputController: IMKInputController {
             }
             if ch.isNumber {
                 composition.prepareForDigit()
-                commitComposition(sender)
-                // Keep only the numeric context, never the digit itself.
-                if owner == nil { digitClient = sender as AnyObject }
+                follow(sender, composition.isEmpty ? context : composition.afterNumber, number: true)
                 return false
             }
-            if afterDigit && composition.isEmpty { composition = Composition(afterDigit: true) }
+            if composition.isEmpty {
+                if let app = client.bundleIdentifier(), Self.terminals.contains(app) {
+                    guard terminalProse(client), owner === sender as AnyObject, allowed(client) else { return false }
+                }
+                composition = Composition(afterDigit: afterDigit, context: context)
+            }
             dismiss()
             if let previous = composition.append(ch) {
                 let next = composition
@@ -203,7 +236,9 @@ final class MeltypeInputController: IMKInputController {
     private func reset() {
         dismiss()
         owner = nil
-        digitClient = nil
+        continuationClient = nil
+        continuation = .none
+        digit = false
         confirmation?.timer.invalidate()
         confirmation = nil
         composition = Composition()
