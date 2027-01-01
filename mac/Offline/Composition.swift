@@ -92,11 +92,18 @@ struct Composition {
             suffix = ""
             return nil
         }
+        // Keep Japanese punctuation outside a code span independent of its contents.
+        if !isEmpty && !inCode && ((ch == "`") != suffix.hasSuffix("`")) {
+            let previous = text
+            self = Composition()
+            _ = append(ch)
+            return previous
+        }
         let letter = ch.isLetter || (ch == "-" && !raw.isEmpty && suffix.isEmpty)
         let boundary = letter && (selection != nil || !suffix.isEmpty)
         if boundary || prefix.count + raw.count + suffix.count >= 128 {
             // A digit is delivered directly, so an operator may start a new segment.
-            let keepASCII = !useJapaneseMarks && (literal || !suffix.isEmpty) && !suffix.hasSuffix("`")
+            let keepASCII = !useJapaneseMarks && (literal || !suffix.isEmpty)
             let next: Continuation = inCode ? .code : .none
             completed = text
             self = Composition(context: next)
@@ -151,6 +158,7 @@ func checkComposition() {
                              ("https://example.com/a", "https://example.com/a"),
                              ("kyouhaharnexus.", "今日はharnexus。"), ("[]", "「」"),
                              ("[hello]", "[hello]"), ("array[]", "array[]"),
+                             ("kyouha.`kanji`kinou.", "今日は。`kanji`昨日。"),
                              ("`kyouha`", "`kyouha`"), ("```rust", "```rust"), ("![]()", "![]()"),
                              ("[[kanji]]", "[[感じ]]"), ("[kanji](url)", "[感じ](url)"),
                              ("~~kanji~~", "~~感じ~~"), ("!=", "!="), ("~/", "~/"), (".env", ".env"), (".kyouha", "。今日は")] {
