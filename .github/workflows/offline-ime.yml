@@ -1,11 +1,19 @@
 name: Offline IME
 on:
+  workflow_dispatch:
+  push:
+    branches: [main]
   pull_request:
-    paths: ['mac/Offline/**', 'src/Meltype.Engine/**', '.github/workflows/offline-ime.yml']
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+concurrency:
+  group: offline-ime-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-15
     timeout-minutes: 20
     steps:
