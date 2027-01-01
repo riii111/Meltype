@@ -2,7 +2,29 @@
 // Copyright (C) 2026 Meltype Contributors
 import Foundation
 
+private struct EditTail: Decodable {
+    struct Unit: Decodable {
+        let length: Int
+        let text: String
+    }
+    let prefix: String
+    let japanese: Bool
+    var units: [Unit]
+
+    var reading: String { units.map(\.text).joined() }
+
+    static func load(_ raw: String, adjusted: Bool) -> Self? {
+        guard let pointer = offline_edit_tail(raw, adjusted ? 1 : 0) else { return nil }
+        defer { offline_free(pointer) }
+        let decoder = JSONDecoder()
+        return try? decoder.decode(Self.self, from: Data(bytes: pointer, count: strlen(pointer)))
+    }
+
+
+}
+
 struct Composition {
+    private var editing: EditTail?
     private static let japanese = Dictionary(uniqueKeysWithValues: zip(",.[]!?()~:;", "、。「」！？（）〜：；"))
     private var prefix = ""
     private var raw = ""
@@ -68,6 +90,7 @@ struct Composition {
     }
 
     private mutating func updateWord() {
+        editing = nil
         adjusted = nil
         word = raw.isEmpty || literal ? raw : convert(raw)
         // Keep raw intact so the next letter can still turn the whole word into English.
@@ -84,7 +107,8 @@ struct Composition {
     }
 
     mutating func startSelection(space: Bool) -> Bool {
-        guard !literal, let state = Selection(raw, preview: word, adjusted: adjusted),
+        guard !literal, editing?.japanese != false,
+              let state = Selection(raw, preview: word, adjusted: adjusted, kanaPrefix: editing?.prefix),
               !space || NSMaxRange(state.range) == body.utf16.count else { return false }
         selection = state
         return true
@@ -142,8 +166,16 @@ struct Composition {
         if !suffix.isEmpty {
             suffix.removeLast()
         } else if !raw.isEmpty {
-            raw.removeLast()
-            updateWord()
+            if !literal && editing == nil { editing = EditTail.load(raw, adjusted: adjusted != nil) }
+            if let unit = editing?.units.popLast(), let tail = editing, unit.length > 0, unit.length <= raw.count {
+                raw.removeLast(unit.length)
+                adjusted = nil
+                word = tail.prefix + tail.reading
+                if tail.units.isEmpty { editing = nil }
+            } else {
+                raw.removeLast()
+                updateWord()
+            }
         } else if !prefix.isEmpty {
             prefix.removeLast()
             if prefix == "!" || prefix == "~" { suffix = prefix; prefix = "" }

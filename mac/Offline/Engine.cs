@@ -13,6 +13,11 @@ using Meltype.Engine.Detection;
 using Meltype.Engine.Lexicon;
 using Meltype.Engine.Romaji;
 
+internal record EditUnit(int Length, string Text);
+internal record EditTail(string Prefix, bool Japanese, List<EditUnit> Units);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(EditTail))]
 [JsonSerializable(typeof(List<string[]>))]
 internal partial class CandidateJson : JsonSerializerContext { }
 
@@ -127,11 +132,79 @@ internal static class Engine
         catch { return IntPtr.Zero; }
     }
 
+    // Adapted from LanguageSegments.Of: a consonant in the next word can complete っ.
+    private static IEnumerable<RomajiUnit> ReadRun(RomajiConverter romaji, string raw, List<KeyWord> run)
+    {
+        for (int i = 0; i < run.Count;)
+        {
+            int start = run[i].Start;
+            if (run[i].Reading is { } explicitReading)
+            {
+                yield return new RomajiUnit(start, run[i++].End, explicitReading, true);
+                continue;
+            }
+            var loneNs = new List<int>();
+            do
+            {
+                foreach (int n in run[i].LoneNs) loneNs.Add(n - start);
+                i++;
+            } while (i < run.Count && run[i].Reading is null);
+            var result = romaji.Convert(raw.AsSpan(start, run[i - 1].End - start), true, loneNs.ToArray());
+            foreach (var unit in result.Units)
+                yield return unit with { RawStart = start + unit.RawStart, RawEnd = start + unit.RawEnd };
+        }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "offline_edit_tail")]
+    public static IntPtr Edit(IntPtr input, int adjusted)
+    {
+        try
+        {
+            var raw = Marshal.PtrToStringUTF8(input)!;
+            var detector = create!();
+            var words = detector.ReadWords(raw).Words;
+            int first = words.Count - 1;
+            if (first < 0) return IntPtr.Zero;
+            bool japanese = words[first].Kind == SpanKind.Japanese;
+            while (first > 0 && (words[first - 1].Kind == SpanKind.Japanese) == japanese) first--;
+            var prefix = string.Concat(words.Take(first).Select(w =>
+                w.Kind == SpanKind.Japanese && w.Surface.Length > 0 ? w.Surface : raw[w.Start..w.End]));
+            var run = words.Skip(first).ToList();
+            // Unknown Latin words can be classified as Japanese with an empty surface.
+            japanese = japanese && (adjusted != 0 || run.Any(w => w.Surface.Length > 0 && w.Surface.Any(c => c > 127)));
+            var units = japanese
+                ? ReadRun(detector.Romaji, raw, run).Select(u => new EditUnit(u.RawEnd - u.RawStart, u.Text)).ToList()
+                : raw[run[0].Start..].Select(c => new EditUnit(1, c.ToString())).ToList();
+            var tail = new EditTail(prefix, japanese, units);
+            return Marshal.StringToCoTaskMemUTF8(JsonSerializer.Serialize(tail, CandidateJson.Default.EditTail));
+        }
+        catch { return IntPtr.Zero; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "offline_kana_candidates")]
+    public static IntPtr KanaCandidates(IntPtr input)
+    {
+        try
+        {
+            var kana = Marshal.PtrToStringUTF8(input)!;
+            var clauses = converter.Convert(kana, null, 32, TextBefore.Nothing)
+                .Select(segment => Choices(segment.Reading, segment)).ToList();
+            return Marshal.StringToCoTaskMemUTF8(JsonSerializer.Serialize(clauses, CandidateJson.Default.ListStringArray));
+        }
+        catch { return IntPtr.Zero; }
+    }
+
     private static void AddJapanese(List<string[]> clauses, RomajiConverter romaji, string raw, List<KeyWord> run)
     {
         if (run.Count == 0) return;
-        var readings = run.Select(w => w.Reading ?? romaji.Convert(raw.AsSpan(w.Start, w.End - w.Start),
-            true, w.LoneNs.Select(n => n - w.Start).ToArray()).Kana).ToArray();
+        var readings = new string[run.Count];
+        int index = 0;
+        foreach (var unit in ReadRun(romaji, raw, run))
+        {
+            while (unit.RawStart >= run[index].End) index++;
+            readings[index] += unit.Text;
+        }
+        for (int i = 0; i < readings.Length; i++) readings[i] ??= "";
         var segments = converter.Convert(string.Concat(readings), null, 32, TextBefore.Nothing);
         int start = clauses.Count;
         int word = 0;
