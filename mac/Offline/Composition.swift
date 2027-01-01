@@ -8,6 +8,7 @@ struct Composition {
     private var raw = ""
     private var suffix = ""
     private var word = ""
+    private var adjusted: String?
     private var literal = false
     enum Continuation { case none, list, checkbox, code }
     private var context: Continuation
@@ -38,7 +39,7 @@ struct Composition {
     }
 
     var isEmpty: Bool { prefix.isEmpty && raw.isEmpty && suffix.isEmpty }
-    private var body: String { selection?.text ?? word }
+    private var body: String { selection?.text ?? adjusted ?? word }
     private var japanese: Bool {
         body.unicodeScalars.contains { scalar in
             switch scalar.value {
@@ -66,12 +67,13 @@ struct Composition {
         return mapped(prefix) + value + mapped(suffix)
     }
 
-    // Only the marked display may borrow a Japanese prefix. Commit and selection use the full detection.
-    var preview: String {
-        guard !literal, selection == nil, suffix.isEmpty, raw.count >= 5, word == raw,
-              let display = offline_preview(raw) else { return text }
+    private mutating func updateWord() {
+        adjusted = nil
+        word = raw.isEmpty || literal ? raw : convert(raw)
+        // Keep raw intact so the next letter can still turn the whole word into English.
+        guard !literal, raw.count >= 5, word == raw, let display = offline_preview(raw) else { return }
         defer { offline_free(display) }
-        return prefix + String(cString: display)
+        adjusted = String(cString: display)
     }
 
     var range: NSRange {
@@ -82,8 +84,8 @@ struct Composition {
     }
 
     mutating func startSelection(space: Bool) -> Bool {
-        guard !literal, let state = Selection(raw, preview: word),
-              !space || NSMaxRange(state.range) == word.utf16.count else { return false }
+        guard !literal, let state = Selection(raw, preview: word, adjusted: adjusted),
+              !space || NSMaxRange(state.range) == body.utf16.count else { return false }
         selection = state
         return true
     }
@@ -121,7 +123,7 @@ struct Composition {
         if letter {
             afterDigit = false
             raw.append(ch)
-            word = literal ? raw : convert(raw)
+            updateWord()
         } else if raw.isEmpty && suffix.isEmpty && "[(.".contains(ch) {
             prefix.append(ch)
         } else {
@@ -141,7 +143,7 @@ struct Composition {
             suffix.removeLast()
         } else if !raw.isEmpty {
             raw.removeLast()
-            word = raw.isEmpty || literal ? raw : convert(raw)
+            updateWord()
         } else if !prefix.isEmpty {
             prefix.removeLast()
             if prefix == "!" || prefix == "~" { suffix = prefix; prefix = "" }
@@ -182,24 +184,41 @@ func checkComposition() {
     let frames = ["入", "入r", "入ry", "入りょ", "入りょk", "入力", "入力c", "入力ch", "入力ちゅ", "入力中"]
     for (index, key) in "nyuuryokuchuu".enumerated() {
         _ = typing.append(key)
-        if index >= 3 { precondition(typing.preview == frames[index - 3]) }
+        if index >= 3 { precondition(typing.text == frames[index - 3]) }
     }
     typing.backspace()
-    precondition(typing.preview == "入力ちゅ" && typing.text == "nyuuryokuchu")
+    precondition(typing.text == "入力ちゅ")
     for key in ["monitor", "dinner", "garageband", "harnexus", "sabiql", "Neovim", "useEffect", "task-dispatch"] {
         var english = Composition()
-        for ch in key {
+        for (index, ch) in key.enumerated() {
             _ = english.append(ch)
-            precondition(english.preview == english.text)
+            precondition(english.text == convert(String(key.prefix(index + 1))))
         }
         precondition(english.text == key)
     }
     var compound = input("nihongo", "日本語")
     for key in "nyuuryoku" {
         _ = compound.append(key)
-        precondition(compound.preview.hasPrefix("日本語"))
+        precondition(compound.text.hasPrefix("日本語"))
     }
     precondition(compound.text == "日本語入力")
+    for (keys, expected) in [("nyuuryo.", "入りょ。"), ("[nyuuryo]", "「入りょ」"),
+                             ("nyuuryo,kyouha.", "入りょ、今日は。"), ("monitor.", "monitor.")] {
+        _ = input(keys, expected)
+    }
+    var partial = input("nyuuryo", "入りょ")
+    precondition(partial.startSelection(space: true) && partial.text == "入りょ")
+    precondition(partial.selection?.range == NSRange(location: 0, length: 3))
+    partial.selection?.cycle(-1)
+    precondition(partial.text == "nyuuryo")
+    partial.selection?.cycle(1)
+    partial.selection?.cycle(1)
+    precondition(partial.text != "入りょ" && partial.text != "nyuuryo")
+    partial.selection = nil
+    precondition(partial.text == "入りょ")
+    _ = partial.append("k")
+    _ = partial.append("u")
+    precondition(partial.text == "入力")
     var box = Composition(context: input("-", "-").afterSpace)
     _ = box.append("[")
     precondition(box.text == "[")
