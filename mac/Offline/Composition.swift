@@ -22,6 +22,9 @@ private struct EditTail: Decodable {
 }
 
 struct Composition {
+    enum Form: Int32 { case hiragana = 6, katakana, halfKana, wideLatin, latin }
+    private var form: Form?
+    private var formatted: String?
     private var editing: EditTail?
     private static let japanese = Dictionary(uniqueKeysWithValues: zip(",.[]!?()~:;", "、。「」！？（）〜：；"))
     private var prefix = ""
@@ -59,7 +62,7 @@ struct Composition {
     }
 
     var isEmpty: Bool { prefix.isEmpty && raw.isEmpty && suffix.isEmpty }
-    private var body: String { selection?.text ?? adjusted ?? word }
+    private var body: String { selection?.text ?? formatted ?? adjusted ?? word }
     private var japanese: Bool {
         body.unicodeScalars.contains { scalar in
             switch scalar.value {
@@ -71,6 +74,7 @@ struct Composition {
 
     private var useJapaneseMarks: Bool {
         if markdown { return false }
+        if let form { return form == .hiragana || form == .katakana }
         if !raw.isEmpty { return japanese }
         if literal || afterDigit { return false }
         // A second mark can reveal a path or operator such as ~/ or !=.
@@ -87,7 +91,28 @@ struct Composition {
         return mapped(prefix) + value + mapped(suffix)
     }
 
+    mutating func apply(_ target: Form) -> Bool {
+        guard !raw.isEmpty, !literal else { return false }
+        if target == .latin {
+            formatted = raw
+        } else {
+            let tail = target != .wideLatin && editing?.japanese == true ? editing : nil
+            guard let output = offline_form(tail?.reading ?? raw, target.rawValue, tail == nil ? 0 : 1) else { return false }
+            defer { offline_free(output) }
+            formatted = (tail?.prefix ?? "") + String(cString: output)
+        }
+        selection = nil
+        form = target
+        return true
+    }
+
+    private mutating func clearForm() {
+        form = nil
+        formatted = nil
+    }
+
     private mutating func updateWord() {
+        clearForm()
         editing = nil
         adjusted = nil
         word = raw.isEmpty || literal ? raw : convert(raw)
@@ -105,6 +130,15 @@ struct Composition {
     }
 
     mutating func startSelection(space: Bool) -> Bool {
+        if let form {
+            var copy = self
+            guard form == .hiragana || form == .katakana || form == .halfKana,
+                  copy.apply(.hiragana), let kana = copy.formatted,
+                  !kana.unicodeScalars.contains(where: { $0.isASCII }),
+                  let state = Selection(raw, preview: kana, kanaPrefix: "") else { return false }
+            selection = state
+            return true
+        }
         guard !literal, editing?.japanese != false,
               let state = Selection(raw, preview: word, adjusted: adjusted, kanaPrefix: editing?.prefix),
               !space || NSMaxRange(state.range) == body.utf16.count else { return false }
@@ -132,7 +166,7 @@ struct Composition {
             return previous
         }
         let letter = ch.isLetter || (ch == "-" && !raw.isEmpty && suffix.isEmpty)
-        let boundary = letter && (selection != nil || !suffix.isEmpty)
+        let boundary = letter && (selection != nil || form != nil || !suffix.isEmpty)
         if boundary || prefix.count + raw.count + suffix.count >= 128 {
             // A digit is delivered directly, so an operator may start a new segment.
             let keepASCII = !useJapaneseMarks && (literal || !suffix.isEmpty)
@@ -165,6 +199,7 @@ struct Composition {
             suffix.removeLast()
         } else if !raw.isEmpty {
             if !literal && editing == nil { editing = EditTail.load(raw, adjusted: adjusted != nil) }
+            clearForm()
             if let unit = editing?.units.popLast(), let tail = editing, unit.length > 0, unit.length <= raw.count {
                 raw.removeLast(unit.length)
                 adjusted = nil
@@ -283,6 +318,17 @@ func checkComposition() {
     _ = partial.append("k")
     _ = partial.append("u")
     precondition(partial.text == "入力")
+    var forms = input("sakujo", "削除")
+    for (target, expected) in [(Composition.Form.hiragana, "さくじょ"), (.katakana, "サクジョ"),
+                               (.halfKana, "ｻｸｼﾞｮ"), (.wideLatin, "ｓａｋｕｊｏ"), (.latin, "sakujo")] {
+        precondition(forms.apply(target) && forms.text == expected)
+    }
+    precondition(forms.apply(.katakana) && forms.startSelection(space: true))
+    forms.selection?.cycle(1)
+    precondition(forms.text == "削除")
+    precondition(forms.apply(.hiragana) && forms.text == "さくじょ")
+    var formMixed = input("harnexusnosakujo", "harnexusの削除")
+    precondition(formMixed.apply(.katakana) && formMixed.text == "harnexusノサクジョ")
     var box = Composition(context: input("-", "-").afterSpace)
     _ = box.append("[")
     precondition(box.text == "[")
