@@ -2,7 +2,27 @@
 // Copyright (C) 2026 Meltype Contributors
 import Foundation
 
+private struct EditTail: Decodable {
+    struct Unit: Decodable {
+        let length: Int
+        let text: String
+    }
+    let prefix: String
+    let japanese: Bool
+    var units: [Unit]
+
+    var reading: String { units.map(\.text).joined() }
+
+    static func load(_ raw: String, adjusted: Bool) -> Self? {
+        guard let pointer = offline_edit_tail(raw, adjusted ? 1 : 0) else { return nil }
+        defer { offline_free(pointer) }
+        let decoder = JSONDecoder()
+        return try? decoder.decode(Self.self, from: Data(bytes: pointer, count: strlen(pointer)))
+    }
+}
+
 struct Composition {
+    private var editing: EditTail?
     private static let japanese = Dictionary(uniqueKeysWithValues: zip(",.[]!?()~:;", "、。「」！？（）〜：；"))
     private var prefix = ""
     private var raw = ""
@@ -68,6 +88,7 @@ struct Composition {
     }
 
     private mutating func updateWord() {
+        editing = nil
         adjusted = nil
         word = raw.isEmpty || literal ? raw : convert(raw)
         // Keep raw intact so the next letter can still turn the whole word into English.
@@ -84,7 +105,8 @@ struct Composition {
     }
 
     mutating func startSelection(space: Bool) -> Bool {
-        guard !literal, let state = Selection(raw, preview: word, adjusted: adjusted),
+        guard !literal, editing?.japanese != false,
+              let state = Selection(raw, preview: word, adjusted: adjusted, kanaPrefix: editing?.prefix),
               !space || NSMaxRange(state.range) == body.utf16.count else { return false }
         selection = state
         return true
@@ -142,8 +164,16 @@ struct Composition {
         if !suffix.isEmpty {
             suffix.removeLast()
         } else if !raw.isEmpty {
-            raw.removeLast()
-            updateWord()
+            if !literal && editing == nil { editing = EditTail.load(raw, adjusted: adjusted != nil) }
+            if let unit = editing?.units.popLast(), let tail = editing, unit.length > 0, unit.length <= raw.count {
+                raw.removeLast(unit.length)
+                adjusted = nil
+                word = tail.prefix + tail.reading
+                if tail.units.isEmpty { editing = nil }
+            } else {
+                raw.removeLast()
+                updateWord()
+            }
         } else if !prefix.isEmpty {
             prefix.removeLast()
             if prefix == "!" || prefix == "~" { suffix = prefix; prefix = "" }
@@ -187,7 +217,37 @@ func checkComposition() {
         if index >= 3 { precondition(typing.text == frames[index - 3]) }
     }
     typing.backspace()
-    precondition(typing.text == "入力ちゅ")
+    precondition(typing.text == "にゅうりょくちゅ")
+    for (raw, first, next) in [("utta", "売った", "打った"), ("itta", "言った", "行った"),
+                               ("katta", "買った", "勝った"), ("kitte", "切って", "切手")] {
+        var state = input(raw, first)
+        precondition(state.startSelection(space: true))
+        precondition(state.selection?.choice == first)
+        state.selection?.cycle(1)
+        precondition(state.text == next)
+    }
+    var edit = input("sakujo", "削除")
+    edit.backspace()
+    precondition(edit.text == "さく" && edit.startSelection(space: true))
+    edit.selection?.cycle(1)
+    precondition(edit.text == "咲く")
+    edit.selection = nil
+    for key in "jo" { _ = edit.append(key) }
+    precondition(edit.text == "削除")
+    for expected in ["さく", "さ", ""] {
+        edit.backspace()
+        precondition(edit.text == expected)
+    }
+    var mixedEdit = input("harnexusnosakujo", "harnexusの削除")
+    for expected in ["harnexusのさく", "harnexusのさ", "harnexusの", "harnexus", "harnexu"] {
+        mixedEdit.backspace()
+        precondition(mixedEdit.text == expected)
+    }
+    var doubled = input("utta", "売った")
+    doubled.backspace()
+    precondition(doubled.text == "うっ")
+    doubled.backspace()
+    precondition(doubled.text == "う")
     for key in ["monitor", "dinner", "garageband", "harnexus", "sabiql", "Neovim", "useEffect", "task-dispatch"] {
         var english = Composition()
         for (index, ch) in key.enumerated() {
@@ -195,6 +255,10 @@ func checkComposition() {
             precondition(english.text == convert(String(key.prefix(index + 1))))
         }
         precondition(english.text == key)
+        for removed in 1...key.count {
+            english.backspace()
+            precondition(english.text == String(key.dropLast(removed)))
+        }
     }
     var compound = input("nihongo", "日本語")
     for key in "nyuuryoku" {
