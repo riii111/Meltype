@@ -109,7 +109,7 @@ final class MeltypeInputController: IMKInputController {
             case (.control, "k", _), ([], _, 98): form = .katakana
             case (.shift, _, 100): form = .halfKana
             case (.control, "l", _), ([], _, 101): form = .wideLatin
-            case (.control, ";", _), (.control, ":", _), ([.control, .shift], ":", _),
+            case (.control, ";", _), (.control, ":", _), ([.control, .shift], ":", _), ([.control, .shift], ";", _),
                  ([], _, 100), ([], _, 109): form = .latin
             default: form = nil
             }
@@ -121,23 +121,21 @@ final class MeltypeInputController: IMKInputController {
                 // A control character must not submit a partially composed prompt.
                 return true
             }
-            if modifiers == .control {
-                switch letter {
-                case "h": code = 51
-                case "n": code = 125
-                case "p": code = 126
-                case "b" where composition.selection != nil: code = 123
-                case "f" where composition.selection != nil: code = 124
-                case "v" where composition.selection != nil: code = 121
-                case "r" where composition.selection != nil: code = 116
-                default:
-                    if code == 51 { code = 53 }
-                    else { commitComposition(sender); return false }
-                }
-            }
         }
-        if !modifiers.intersection([.command, .control, .option]).isEmpty &&
-            (composition.isEmpty || modifiers != .control) {
+        if modifiers == .control && !composition.isEmpty {
+            switch letter {
+            case "h": code = 51
+            case "n": code = 125
+            case "p": code = 126
+            case "b" where composition.selection != nil: code = 123
+            case "f" where composition.selection != nil: code = 124
+            case "v" where composition.selection != nil: code = 121
+            case "r" where composition.selection != nil: code = 116
+            default:
+                guard code == 51 else { commitComposition(sender); return false }
+                code = 53
+            }
+        } else if !modifiers.intersection([.command, .control, .option]).isEmpty {
             commitComposition(sender)
             return false
         }
