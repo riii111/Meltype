@@ -67,6 +67,8 @@ internal static class Engine
         {
             range = listed.GoingOnWith(range, i, raw[i]);
             if (range.First >= range.End) return false;
+            // A complete English stem can continue into a compound such as garage + band.
+            if (i >= 3 && listed.Length(range.First) == i + 1 && lexicon.IsEnglish(raw.AsSpan(0, i + 1))) return true;
         }
         return true;
     }

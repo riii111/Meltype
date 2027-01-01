@@ -186,7 +186,7 @@ func checkComposition() {
     }
     typing.backspace()
     precondition(typing.preview == "入力ちゅ" && typing.text == "nyuuryokuchu")
-    for key in ["monitor", "dinner", "harnexus", "sabiql", "Neovim", "useEffect", "task-dispatch"] {
+    for key in ["monitor", "dinner", "garageband", "harnexus", "sabiql", "Neovim", "useEffect", "task-dispatch"] {
         var english = Composition()
         for ch in key {
             _ = english.append(ch)
