@@ -68,7 +68,7 @@ struct Composition {
 
     // Only the marked display may borrow a Japanese prefix. Commit and selection use the full detection.
     var preview: String {
-        guard !literal, selection == nil, suffix.isEmpty, word == raw,
+        guard !literal, selection == nil, suffix.isEmpty, raw.count >= 5, word == raw,
               let display = offline_preview(raw) else { return text }
         defer { offline_free(display) }
         return prefix + String(cString: display)
@@ -177,6 +177,22 @@ func checkComposition() {
         precondition(single.hasSuffix)
         single.backspace()
         precondition(single.isEmpty)
+    }
+    var typing = Composition()
+    let frames = ["入", "入r", "入ry", "入りょ", "入りょk", "入力", "入力c", "入力ch", "入力ちゅ", "入力中"]
+    for (index, key) in "nyuuryokuchuu".enumerated() {
+        _ = typing.append(key)
+        if index >= 3 { precondition(typing.preview == frames[index - 3]) }
+    }
+    typing.backspace()
+    precondition(typing.preview == "入力ちゅ" && typing.text == "nyuuryokuchu")
+    for key in ["monitor", "dinner", "harnexus", "sabiql", "Neovim", "useEffect", "task-dispatch"] {
+        var english = Composition()
+        for ch in key {
+            _ = english.append(ch)
+            precondition(english.preview == english.text)
+        }
+        precondition(english.text == key)
     }
     var box = Composition(context: input("-", "-").afterSpace)
     _ = box.append("[")

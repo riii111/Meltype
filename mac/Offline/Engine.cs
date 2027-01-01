@@ -58,13 +58,26 @@ internal static class Engine
         catch { return IntPtr.Zero; }
     }
 
+    private static bool CouldBeEnglish(string raw)
+    {
+        if (lexicon.IsOwn(raw)) return true;
+        var listed = lexicon.Listed;
+        var range = listed.All;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            range = listed.GoingOnWith(range, i, raw[i]);
+            if (range.First >= range.End) return false;
+        }
+        return true;
+    }
+
     [UnmanagedCallersOnly(EntryPoint = "offline_preview")]
     public static IntPtr Preview(IntPtr input)
     {
         try
         {
             var raw = Marshal.PtrToStringUTF8(input)!;
-            if (raw.Length < 5 || raw.Any(c => c is < 'a' or > 'z') || lexicon.IsEnglish(raw)) return IntPtr.Zero;
+            if (raw.Length < 5 || raw.Any(c => c is < 'a' or > 'z') || CouldBeEnglish(raw)) return IntPtr.Zero;
             var detector = create!();
             var reading = detector.Romaji.Convert(raw);
             var units = reading.Units;
